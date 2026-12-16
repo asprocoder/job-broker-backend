@@ -1,4 +1,4 @@
-# Northwind Job Broker
+# Job Broker
 
 A centralized job scheduling and cloud cost management service.
 

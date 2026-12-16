@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.config import settings
 from app.database.database import init_db
+from app.routers.jobs import router as jobs_router
 
 
 @asynccontextmanager
@@ -21,6 +22,10 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+app.include_router(
+    jobs_router,
+    prefix="/api"
+)
 
 @app.get("/api/health")
 async def health_check():
@@ -34,5 +39,5 @@ async def health_check():
 async def root():
 
     return {
-        "message": "Welcome to Northwind Job Broker"
+        "message": "Welcome to Job Broker"
     }

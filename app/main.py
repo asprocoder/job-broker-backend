@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.config import settings
 from app.database.database import init_db
 from app.routers.jobs import router as jobs_router
+from app.routers.scheduler import router as scheduler_router
 
 
 @asynccontextmanager
@@ -24,6 +25,11 @@ app = FastAPI(
 
 app.include_router(
     jobs_router,
+    prefix="/api"
+)
+
+app.include_router(
+    scheduler_router,
     prefix="/api"
 )
 

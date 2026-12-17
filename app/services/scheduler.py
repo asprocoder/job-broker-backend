@@ -8,18 +8,23 @@ from app.models.job import Job
 from app.models.node import Node
 from app.models.job_event import JobEvent
 
+from sqlalchemy import select, func
 from app.providers.fake_provider import (
-    FakeProvider,
+    provider,
     NODE_TYPES,
     CapacityUnavailable,
 )
-from sqlalchemy import select, func
+from app.services.fairness_service import round_robin_jobs
+from app.services.idle_reaper import reap_idle_nodes
+from app.services.simulation_service import (
+    get_simulation_time,
+    set_simulation_time,
+)
+from app.models.simulation_state import SimulationState
 
 
 MAX_NODES = 10
 NODE_STARTUP_TIMEOUT_MINUTES = 15
-
-provider = FakeProvider(seed=42)
 
 def utc_now():
     return datetime.now(timezone.utc)
@@ -214,47 +219,71 @@ def schedule(
     db: Session,
     now: datetime | None = None
 ):
-    """
-    Run one scheduling cycle.
+    # Restore the previous simulated time if no time was supplied.
+    if now is None:
+        now = get_simulation_time(db) or utc_now()
 
-    No real waiting or sleeping occurs.
-    """
-
-    now = now or utc_now()
-
-    # First, update node readiness and failures.
+    # Update node readiness and failures.
     refresh_node_states(db, now)
 
+    # Terminate nodes that have been idle too long.
+    terminated_count = reap_idle_nodes(db, now)
+
+    # Get queued jobs.
     jobs = get_schedulable_jobs(db)
+
+    # Restore the last scheduled team.
+    state = db.get(SimulationState, 1)
+
+    last_team = (
+        state.last_scheduled_team
+        if state is not None
+        else None
+    )
+
+    # Apply team round-robin and priority aging.
+    ordered_jobs = round_robin_jobs(
+        jobs=jobs,
+        now=now,
+        last_scheduled_team=last_team
+    )
 
     scheduled_count = 0
     launched_count = 0
+    last_scheduled_team = last_team
 
-    for job in jobs:
+    for job in ordered_jobs:
 
-        # 1. Find a suitable ready node.
         node = find_available_node(db, job)
 
         if node:
             allocate_job(db, job, node, now)
+
             scheduled_count += 1
+            last_scheduled_team = job.team
+
             continue
 
-        # 2. If a suitable node is already launching,
-        # leave this job queued until the node is ready.
         if has_suitable_launching_node(db, job):
             continue
 
-        # 3. Otherwise, try launching a new node.
         node = launch_node_for_job(db, job, now)
 
         if node:
             launched_count += 1
+
+    # Persist scheduler progress.
+    set_simulation_time(db, now)
+
+    state = db.get(SimulationState, 1)
+    state.last_scheduled_team = last_scheduled_team
 
     db.commit()
 
     return {
         "scheduled_jobs": scheduled_count,
         "launched_nodes": launched_count,
-        "queued_jobs": len(get_schedulable_jobs(db))
+        "terminated_nodes": terminated_count,
+        "queued_jobs": len(get_schedulable_jobs(db)),
+        "simulated_time": now.isoformat()
     }

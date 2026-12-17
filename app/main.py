@@ -1,16 +1,26 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.config import settings
-from app.database.database import init_db
+from app.database.database import init_db, SessionLocal
 from app.routers.jobs import router as jobs_router
 from app.routers.scheduler import router as scheduler_router
+from app.services.recovery_service import recover_state
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    # Initialize database during application startup
+    # Create missing database tables.
     init_db()
+
+    # Recover existing state.
+    db = SessionLocal()
+
+    try:
+        recovery_result = recover_state(db)
+        print("Application recovery:", recovery_result)
+    finally:
+        db.close()
 
     yield
 

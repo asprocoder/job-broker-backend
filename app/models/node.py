@@ -80,3 +80,8 @@ class Node(Base):
         DateTime(timezone=True),
         nullable=True
     )
+
+    idle_since: Mapped[DateTime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )

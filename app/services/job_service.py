@@ -131,16 +131,35 @@ def cancel_job(db: Session, job_id: str) -> Job:
         db=db,
         job_id=job_id,
         new_status="cancelled"
+        now = now or utc_now()
     )
 
 def transition_job(
     db: Session,
     job_id: str,
     new_status: str,
-    actual_minutes: int | None = None
+    actual_minutes: int | None = None,
+    now: datetime | None = None
 ) -> Job:
 
     job = get_job(db, job_id)
+
+    if previous_status == "running" and job.node_id:
+
+        node = db.get(Node, job.node_id)
+
+        if node:
+            node.used_gpus -= job.gpus
+
+            if node.used_gpus < 0:
+                raise RuntimeError(
+                    f"Invalid GPU allocation on node {node.id}"
+                )
+
+            if node.used_gpus == 0:
+                node.idle_since = now
+            else:
+                node.idle_since = None
 
     if new_status not in ALLOWED_TRANSITIONS.get(job.status, set()):
         raise HTTPException(

@@ -69,3 +69,5 @@ class FakeProvider:
             "node_id": node_id,
             "status": "terminated"
         }
+
+provider = FakeProvider(seed=7)

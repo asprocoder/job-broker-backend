@@ -21,6 +21,7 @@ NODE_TYPES = {
 
 class CapacityUnavailable(Exception):
     """Raised when the cloud provider has insufficient capacity."""
+    pass
 
 
 @dataclass

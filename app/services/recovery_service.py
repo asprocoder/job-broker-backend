@@ -15,6 +15,7 @@ def recover_state(db: Session):
         )
     ).all()
 
+    by_id = {node.id: node for node in nodes}
     # Reset GPU allocations.
     for node in nodes:
         node.used_gpus = 0
@@ -25,32 +26,15 @@ def recover_state(db: Session):
     ).all()
 
     for job in running_jobs:
-
-        if not job.node_id:
-            raise RuntimeError(
-                f"Running job {job.id} has no assigned node"
-            )
-
-        node = next(
-            (n for n in nodes if n.id == job.node_id),
-            None
-        )
-
+        node = by_id.get(job.node_id)
         if node is None:
-            raise RuntimeError(
-                f"Node {job.node_id} for running job {job.id} "
-                "is not active"
-            )
-
+            raise RuntimeError(f"Running job {job.id} references a non-active node")
+        if node.team != job.team:
+            raise RuntimeError(f"Team isolation violation for job {job.id}")
         node.used_gpus += job.gpus
-
         if node.used_gpus > node.total_gpus:
-            raise RuntimeError(
-                f"GPU over-allocation detected on node {node.id}"
-            )
-
+            raise RuntimeError(f"GPU over-allocation on node {node.id}")
         node.idle_since = None
-
     # Restore the simulated clock.
     simulated_time = get_simulation_time(db)
 

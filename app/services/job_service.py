@@ -40,7 +40,7 @@ def create_job(
     )
 
     if existing_job:
-        return existing_job
+        return existing_job, False
 
     job = Job(
         id=str(uuid4()),
@@ -69,7 +69,7 @@ def create_job(
         db.commit()
         db.refresh(job)
 
-        return job
+        return job, True
 
     except IntegrityError:
         # Handles concurrent requests using the same idempotency key.
@@ -126,13 +126,12 @@ def list_jobs(
     return db.scalars(query).all()
 
 
-def cancel_job(db: Session, job_id: str) -> Job:
-    return transition_job(
-        db=db,
-        job_id=job_id,
-        new_status="cancelled",
-        now = utc_now()
-    )
+def cancel_job(db: Session, job_id: str, now=None):
+    job = get_job(db, job_id)
+    transition_job(db, job, "cancelled", now)
+    db.commit()
+    db.refresh(job)
+    return job
 
 def transition_job(
     db: Session,
@@ -142,58 +141,29 @@ def transition_job(
     now: datetime | None = None
 ) -> Job:
 
-    job = get_job(db, job_id)
+    allowed = {
+        "queued": {"running", "cancelled"},
+        "running": {"succeeded", "failed", "cancelled"},
+    }
+    if new_status not in allowed.get(job_id.status, set()):
+        raise HTTPException(409, f"Cannot transition job from {job_id.status} to {new_status}")
 
-    if previous_status == "running" and job.node_id:
-
-        node = db.get(Node, job.node_id)
-
+    now = now or utc_now()
+    previous = job_id.status
+    if previous == "running" and job_id.node_id:
+        node = db.get(Node, job_id.node_id)
         if node:
-            node.used_gpus -= job.gpus
+            if node.used_gpus < job_id.gpus:
+                raise RuntimeError(f"GPU allocation underflow on node {node.id}")
+            node.used_gpus -= job_id.gpus
+            node.idle_since = now if node.used_gpus == 0 else None
 
-            if node.used_gpus < 0:
-                raise RuntimeError(
-                    f"Invalid GPU allocation on node {node.id}"
-                )
-
-            if node.used_gpus == 0:
-                node.idle_since = now
-            else:
-                node.idle_since = None
-
-    if new_status not in ALLOWED_TRANSITIONS.get(job.status, set()):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Invalid transition: {job.status} -> {new_status}"
-        )
-
-    previous_status = job.status
-
+    job_id.status = new_status
     if new_status == "running":
-        job.started_at = utc_now()
+        job_id.started_at = now
+    if new_status in {"succeeded", "failed", "cancelled"}:
+        job_id.completed_at = now
 
-    if new_status in ("succeeded", "failed", "cancelled"):
-        job.completed_at = utc_now()
-
-        if previous_status == "running" and job.node_id:
-            node = db.get(Node, job.node_id)
-
-            if node:
-                node.used_gpus = max(0, node.used_gpus - job.gpus)
-
-    if actual_minutes is not None:
-        job.actual_minutes = actual_minutes
-
-    job.status = new_status
-
-    db.add(JobEvent(
-        job_id=job.id,
-        event_type=new_status,
-        timestamp=utc_now(),
-        metadata_json={"previous_status": previous_status}
-    ))
-
-    db.commit()
-    db.refresh(job)
-
-    return job
+    db.add(JobEvent(job_id=job_id.id, event_type=new_status, timestamp=now))
+    db.flush()
+    return job_id

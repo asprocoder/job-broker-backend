@@ -21,6 +21,7 @@ from app.services.simulation_service import (
     set_simulation_time,
 )
 from app.models.simulation_state import SimulationState
+from app.services.job_service import transition_job
 
 
 MAX_NODES = 10
@@ -36,7 +37,7 @@ def get_node_type(gpus: int) -> str:
     if gpus == 1:
         return "gpu-s"
 
-    if gpus <= 4:
+    if gpus in (2, 4):
         return "gpu-m"
 
     if gpus <= 8:
@@ -214,6 +215,15 @@ def launch_node_for_job(
 
     return node
 
+def complete_due_jobs(db: Session, now: datetime):
+    running = db.scalars(select(Job).where(Job.status == "running")).all()
+    completed = 0
+    for job in running:
+        duration = job.actual_minutes if job.actual_minutes is not None else job.estimated_minutes
+        if job.started_at and now >= job.started_at + timedelta(minutes=duration):
+            transition_job(db, job, "succeeded", now)
+            completed
+
 
 def schedule(
     db: Session,
@@ -222,9 +232,15 @@ def schedule(
     # Restore the previous simulated time if no time was supplied.
     if now is None:
         now = get_simulation_time(db) or utc_now()
+    previous_time = get_simulation_time(db)
+    if previous_time and now < previous_time:
+        raise ValueError("Simulated time cannot move backwards")
+
 
     # Update node readiness and failures.
     refresh_node_states(db, now)
+
+    completed_count = complete_due_jobs(db, now)
 
     # Terminate nodes that have been idle too long.
     terminated_count = reap_idle_nodes(db, now)
@@ -279,11 +295,13 @@ def schedule(
     state.last_scheduled_team = last_scheduled_team
 
     db.commit()
+    queued_count = db.scalar(select(func.count()).select_from(Job).where(Job.status == "queued")) or 0
 
     return {
         "scheduled_jobs": scheduled_count,
         "launched_nodes": launched_count,
         "terminated_nodes": terminated_count,
-        "queued_jobs": len(get_schedulable_jobs(db)),
-        "simulated_time": now.isoformat()
+        "queued_jobs": queued_count,
+        "simulated_time": now.isoformat(),
+        "completed_jobs": completed_count,
     }

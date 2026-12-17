@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.node import Node
 from app.providers.fake_provider import provider
+from app.services.cost_tracker import finish_node_billing
 
 
 IDLE_TIMEOUT_MINUTES = int(
@@ -40,6 +41,11 @@ def reap_idle_nodes(
             minutes=IDLE_TIMEOUT_MINUTES
         ):
             provider.terminate_node(node.id)
+            finish_node_billing(
+                db,
+                node,
+                now
+            )
 
             node.status = "terminated"
             node.terminated_at = now

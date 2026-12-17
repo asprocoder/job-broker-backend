@@ -22,6 +22,10 @@ from app.services.simulation_service import (
 )
 from app.models.simulation_state import SimulationState
 from app.services.job_service import transition_job
+from app.services.cost_tracker import (
+    start_node_billing,
+    finish_node_billing
+)
 
 
 MAX_NODES = 10
@@ -84,10 +88,21 @@ def refresh_node_states(db: Session, now: datetime):
             + timedelta(minutes=NODE_STARTUP_TIMEOUT_MINUTES)
         ):
             node.status = "failed"
+            finish_node_billing(
+                    db,
+                    node,
+                    now
+                )
 
         # Case 2: Node successfully completed startup.
         elif node.ready_at is not None and now >= node.ready_at:
             node.status = "ready"
+            if (
+                node.used_gpus == 0
+                and node.idle_since is None
+            ):
+
+                node.idle_since = node.ready_at
 
     db.flush()
 
@@ -212,6 +227,13 @@ def launch_node_for_job(
 
     db.add(node)
     db.flush()
+
+    # Start infrastructure billing.
+    start_node_billing(
+        db,
+        node,
+        now
+    )
 
     return node
 

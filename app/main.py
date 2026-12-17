@@ -5,6 +5,7 @@ from app.database.database import init_db, SessionLocal
 from app.routers.jobs import router as jobs_router
 from app.routers.scheduler import router as scheduler_router
 from app.services.recovery_service import recover_state
+from app.routers.costs import router as costs_router
 
 
 @asynccontextmanager
@@ -41,6 +42,11 @@ app.include_router(
 app.include_router(
     scheduler_router,
     prefix="/api"
+)
+
+app.include_router(
+    costs_router,
+    prefix=settings.API_PREFIX
 )
 
 @app.get("/api/health")

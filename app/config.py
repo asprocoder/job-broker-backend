@@ -12,5 +12,13 @@ class Settings:
 
     API_PREFIX = "/api"
 
+    IDLE_TIMEOUT_MINUTES = int(
+        os.getenv("IDLE_TIMEOUT_MINUTES", "10")
+    )
+
+    MAX_NODES = int(
+        os.getenv("MAX_NODES", "10")
+    )
+
 
 settings = Settings()

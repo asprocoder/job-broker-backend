@@ -130,7 +130,7 @@ def cancel_job(db: Session, job_id: str) -> Job:
     return transition_job(
         db=db,
         job_id=job_id,
-        new_status="cancelled"
+        new_status="cancelled",
         now = now or utc_now()
     )
 

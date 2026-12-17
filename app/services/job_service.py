@@ -40,7 +40,7 @@ def create_job(
     )
 
     if existing_job:
-        return existing_job, False
+        return existing_job
 
     job = Job(
         id=str(uuid4()),
@@ -69,7 +69,7 @@ def create_job(
         db.commit()
         db.refresh(job)
 
-        return job, True
+        return job
 
     except IntegrityError:
         # Handles concurrent requests using the same idempotency key.

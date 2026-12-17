@@ -20,5 +20,9 @@ class Settings:
         os.getenv("MAX_NODES", "10")
     )
 
+    MIN_BILLING_MINUTES = int(
+        os.getenv("MIN_BILLING_MINUTES", "10")
+    )
+
 
 settings = Settings()
